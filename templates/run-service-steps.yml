@@ -1,0 +1,27 @@
+# Azure Run Docker Container Service Pipeline Template
+#
+# This template runs a specific Docker container service.
+#
+# Author: Dennis Gilli <me@dennisgilli.com>
+# Copyright (c) 2025 Dennis Gilli
+# License: MIT-0
+# Version: 0.1.0
+
+parameters:
+  - name: armServiceConnection
+    type: string
+  - name: serviceName
+    type: string
+  - name: containerCommand
+    type: string
+
+steps:
+  - script: cp cms/example.env cms/.env
+  - task: DockerCompose@1
+    inputs:
+      azureSubscription: ${{ parameters.armServiceConnection }}
+      action: 'Run a specific service'
+      serviceName: ${{ parameters.serviceName }}
+      containerCommand: ${{ parameters.containerCommand }}
+      detached: false
+

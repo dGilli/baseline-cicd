@@ -1,0 +1,32 @@
+# Azure Smoke Tests Jobs Pipeline Template
+#
+# This template runs smoke tests. No unit tests are implemented at the moment.
+#
+# Author: Dennis Gilli <me@dennisgilli.com>
+# Copyright (c) 2025 Dennis Gilli
+# License: MIT-0
+# Version: 0.1.0
+# Since: 0.1.0
+
+parameters:
+  - name: armServiceConnection
+    type: string
+  - name: baseUrl
+    type: string
+  - name: locale
+    type: string
+
+jobs:
+  - job: SmokeTests
+    displayName: "Smoke Tests"
+    steps:
+      - task: DockerCompose@1
+        inputs:
+          azureSubscription: ${{ parameters.armServiceConnection }}
+          action: 'Run a specific service'
+          serviceName: playwright
+          dockerComposeFileArgs: |
+            BASE_URL=${{ parameters.baseUrl }}
+            LOCALE=${{ parameters.locale }}
+          containerCommand: npx playwright test
+          detached: false

@@ -1,0 +1,62 @@
+# Azure HC Pipeline
+#
+# This Health Check (HC) pipeline is triggered on a scheduled basis or manually to ensure the health
+# and performance of the deployed solution. It performs the following actions:
+#   - Verify the availability of the application
+#   - Check response times for key endpoints
+#   - Validate the integrity of critical services
+#   - Monitor resource usage and performance metrics
+#   - Generate health reports and alerts for any issues detected
+#
+# If any health check fails, the pipeline logs the issue and notifies the development team for
+# immediate investigation. Regular health checks help maintain system reliability and performance.
+#
+# Author: Dennis Gilli <me@dennisgilli.com>
+# Copyright (c) 2025 Dennis Gilli
+# License: MIT
+# Version: 0.1.0
+
+trigger: none
+pr: none
+
+schedules:
+  - cron: '0 0 * * *'
+    displayName: Daily midnight tests
+    branches:
+      include:
+        - main
+
+parameters:
+  - name: armServiceConnection
+    type: string
+    displayName: ARM Service Connection
+  - name: productionUrl
+    type: string
+    displayName: Production Url
+  - name: testLocales
+    type: stringList
+    displayName: Test Locales
+    values:
+      - de
+      - en
+  - name: releaseReviewGroup
+    type: string
+    displayName: Release Review Group
+
+jobs:
+  - ${{ each locale in parameters.testLocales }}:
+    - template: ./templates/smoke-tests-jobs.yml
+      parameters:
+        armServiceConnection: ${{ parameters.armServiceConnection }}
+        baseUrl: ${{ parameters.productionUrl }}
+        locale: ${{ locale }}
+  - job: HealtCheckFailedNotice
+    condition: failed()
+    pool: server
+    timeoutInMinutes: 4320 # job times out in 3 days
+    steps:
+      - task: ManualValidation@0
+        inputs:
+          notifyUsers: ${{ parameters.releaseReviewGroup }}
+          instructions: 'Please check the failed health check and take the necessary measures.'
+          onTimeout: 'reject'

@@ -1,0 +1,42 @@
+# Azure Audit Jobs Pipeline Template
+#
+# This template runs npm and composer audits.
+#
+# Author: Dennis Gilli <me@dennisgilli.com>
+# Copyright (c) 2025 Dennis Gilli
+# License: MIT-0
+# Version: 0.1.0
+
+parameters:
+  - name: armServiceConnection
+    type: string
+  - name: publishAuditArtifacts
+    type: bool
+    default: false
+
+jobs:
+  - job: NpmAudit
+    displayName: 'Audit Node Packages'
+    steps:
+      - template: ./templates/run-service-steps.yml
+        parameters:
+          armServiceConnection: ${{ parameters.armServiceConnection }}
+          serviceName: vite
+          containerCommand: |
+            /bin/sh -c "npm audit --json --package-lock-only | tee audit/npm_audit.json &&
+            npm audit signatures --json --package-lock-only | tee audit/npm_signatures_audit.json"
+      - publish: $(Build.SourcesDirectory)/buildchain/audit
+        condition: eq(variables.publishAuditArtifacts, true)
+        artifact: npm_audit
+  - job: ComposerAudit
+    displayName: 'Audit Composer Vendors'
+    steps:
+      - template: ./templates/run-service-steps.yml
+        parameters:
+          armServiceConnection: ${{ parameters.armServiceConnection }}
+          serviceName: php
+          containerCommand: /bin/sh -c "composer audit -f json --locked | tee audit/vendor_audit.json"
+      - publish: $(Build.SourcesDirectory)/cms/audit
+        condition: eq(variables.publishAuditArtifacts, true)
+        artifact: vendor_audit
+

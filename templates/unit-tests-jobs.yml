@@ -1,0 +1,17 @@
+# Azure Unit Tests Jobs Pipeline Template
+#
+# This template runs all unit tests. No unit tests are implemented at the moment.
+#
+# Author: Dennis Gilli <me@dennisgilli.com>
+# Copyright (c) 2025 Dennis Gilli
+# License: MIT-0
+# Version: 0.1.0
+# Since: 0.1.0
+
+jobs:
+  - job: UnitTests
+    displayName: 'Unit Tests (unimplemented)'
+    condition: false # Always skip
+    steps:
+      - script: codecept run unit # Just a placeholder step
+

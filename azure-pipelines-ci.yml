@@ -1,0 +1,64 @@
+# Azure CI Pipeline
+#
+# A merge to Azure Repos Git main or release branch triggers this continuous integration (CI)
+# pipeline, which runs the same checks as the PR pipeline with some important additions:
+#   - Code build with dependency resolution
+#   - Static code analysis
+#   - Linting
+#   - Security scanning
+#   - Unit testing
+#   - Integration testing
+#   - Publish build artifacts
+#
+# Integration tests are resource-intensive and run here to balance development speed and bug
+# detection. Passing tests in a PR do not guarantee success after merging due to potential changes
+# in the main branch. If any checks fail, the pipeline ends, requiring developer intervention.
+#
+# Author: Dennis Gilli <me@dennisgilli.com>
+# Copyright (c) 2025 Dennis Gilli
+# License: MIT
+# Version: 0.1.0
+
+trigger:
+- main
+- release/*
+
+parameters:
+  - name: armServiceConnection
+    type: string
+
+jobs:
+
+  - template: ./templates/audit-jobs.yml
+    parameters:
+      publishAuditArtifacts: true
+  - template: ./templates/build-jobs.yml
+    parameters:
+      azureSubscription: ${{ parameters.armServiceConnection }}
+      publishArtifacts: $[succeeded()]
+  - template: ./templates/unit-tests-jobs.yml
+  - template: ./templates/integration-tests-jobs.yml
+  - job: PublishBuild
+    displayName: Publish Build Artifact
+    dependsOn:
+      - BuildDist
+      - InstallVendors
+    condition: succeeded()
+    steps:
+      - template: ./templates/download-artifacts-steps.yml
+        parameters:
+          pipeline: current
+          artifacts:
+            - name: dist
+              target: $(Build.SourcesDirectory)/cms/web/dist
+            - name: vendor
+              target: $(Build.SourcesDirectory)/cms/vendor
+      - task: ArchiveFiles@2
+        inputs:
+          rootFolderOrFile: $(Build.SourcesDirectory)/cms
+          includeRootFolder: false
+          archiveType: tar
+          archiveFile: $(Build.ArtifactStagingDirectory)/cms.tar.gz
+      - publish: $(Build.ArtifactStagingDirectory)/cms.tar.gz
+        artifact: www
+

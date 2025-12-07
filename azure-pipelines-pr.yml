@@ -1,0 +1,50 @@
+# Azure PR Pipeline
+#
+# A pull request (PR) to Azure Repos Git triggers this pipeline. This pipeline runs fast quality
+# checks. These checks include:
+#   - Code build with dependency resolution
+#   - Static code analysis
+#   - Linting
+#   - Security scanning
+#   - Unit testing
+#
+# If any of the checks fail, the pipeline run ends and the developer will have to make the required
+# changes. If all checks pass, the pipeline should require a PR review. If the PR review fails, the
+# pipeline ends and the developer will have to make the required changes. If all the checks and PR
+# reviews pass, the PR will successfully merge.
+#
+# Author: Dennis Gilli <me@dennisgilli.com>
+# Copyright (c) 2025 Dennis Gilli
+# License: MIT-0
+# Version: 0.1.0
+
+pr:
+  - main
+  - release/*
+
+parameters:
+  - name: armServiceConnection
+    type: string
+  - name: prReviewGroup
+    type: string
+
+jobs:
+  - template: ./templates/audit-jobs.yml
+    parameters:
+      armServiceConnection: ${{ parameters.armServiceConnection }}
+  - template: ./templates/build-jobs.yml
+    parameters:
+      armServiceConnection: ${{ parameters.armServiceConnection }}
+  - template: ./templates/unit-tests-jobs.yml
+  - job: PRApproval
+    displayName: 'Manual PR Approval Check'
+    dependsOn:
+      - BuildDist
+      - InstallVendors
+    steps:
+      - task: ManualValidation@0
+        inputs:
+          notifyUsers: ${{ parameters.prReviewGroup }}
+          instructions: 'Please review the PR changes and approve or reject.'
+          onTimeout: 'reject'
+

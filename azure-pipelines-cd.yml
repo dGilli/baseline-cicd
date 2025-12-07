@@ -1,0 +1,124 @@
+# Azure CD Pipeline
+#
+# The publishing of build artifacts triggers this continuous deployment (CD) pipeline, which
+# performs the following actions:
+#   - Download build artifacts from the CI pipeline
+#   - Deploy the solution to a staging environment
+#   - Run acceptance tests against the staging environment
+#   - Manual validation task for production approval
+#   - Release the solution to production
+#   - Run smoke tests in production to verify the release
+#   - Rollback the release if smoke tests fail
+#
+# If any acceptance test fails, the pipeline ends, requiring developer intervention. The pipeline
+# waits for manual approval before proceeding to production. After the pipeline releases the
+# deployment to production it runs smoke tests to ensure the release is working as expected.
+# If the smoke tests fail, the release is rolled back, and the pipeline ends, requiring developer
+# changes.
+#
+# Author: Dennis Gilli <me@dennisgilli.com>
+# Copyright (c) 2025 Dennis Gilli
+# License: MIT
+# Version: 0.1.0
+
+parameters:
+  - name: sshServiceConnection
+    type: string
+  - name: ciPipelineName
+    type: string
+  - name: stagingPath
+    type: string
+  - name: stagingURL
+    type: string
+  - name: productionPath
+    type: string
+  - name: productionURL
+    type: string
+  - name: releaseReviewGroup
+    type: string
+
+resources:
+  pipelines:
+    - pipeline: CIPipeline
+      source: ${{ parameters.ciPipelineName }}
+      trigger:
+        branches:
+          include:
+            - release/*
+
+jobs:
+  - template: ./templates/deployment-jobs.yml
+    parameters:
+      environment: staging
+      deploymentArtifact: www
+      sshEndpoint: ${{ variables.sshServiceConnection }}
+      targetFolder: ${{ variables.stagingPath }}
+  - template: ./templates/acceptance-tests-jobs.yml
+    parameters:
+      baseURL: ${{ variables.stagingURL }}
+  - job: ProductionApproval
+    displayName: Manual Production Approval Check
+    dependsOn: AcceptanceTests
+    condition: succeeded()
+    pool: server
+    timeoutInMinutes: 1440 # task times out in 1 day
+    steps:
+      - task: ManualValidation@0
+        inputs:
+          notifyUsers: ${{ parameters.releaseReviewGroup }}
+          instructions: 'Please review the release and approve or reject for production.'
+          onTimeout: 'reject'
+  - job: UpdateReleaseVersion
+    variables:
+      appVersion: $(Build.SourceBranchName)
+      buildIncrement: $(counter(variables.appVersion, 0))
+    steps:
+      - script: |
+          buildIncrement=$(buildIncrement)
+          buildVersion="$(appVersion)$(optionalBuildTag)"
+          if [ $buildIncrement != "0" ]; then
+              buildVersion="$buildVersion.$buildIncrement"
+          fi
+          echo "##vso[build.updatebuildnumber]$buildVersion"
+  - template: ./templates/deployment-jobs.yml
+    parameters:
+      environment: production
+      deploymentArtifact: www
+      sshEndpoint: ${{ variables.sshServiceConnection }}
+      targetFolder: ${{ variables.productionPath }}
+  - template: ./templates/smoke-tests-jobs.yml
+    parameters:
+      baseURL: ${{ variables.productionURL }}
+  - job: ProductionApproval
+    displayName: Manual Production Approval Check
+    dependsOn: SmokeTests
+    condition: succeeded()
+    pool: server
+    steps:
+      - task: ManualValidation@0
+        inputs:
+          notifyUsers: ${{ parameters.releaseReviewGroup }}
+          instructions: 'Please review the release and approve or reject for production.'
+          onTimeout: 'reject'
+  - job: ProductionCleanup
+    dependsOn: ProductionApproval
+    condition: failed()
+    steps:
+      - task: SSH@0
+        displayName: 'Remove old releases and db backups'
+        inputs:
+          sshEndpoint: ${{ variables.sshServiceConnection }}
+          runOptions: 'inline'
+          inline: |
+            echo "Removing old releases and db backups"
+            cd ${{ variables.productionPath }}/releases && ls -t | tail -n +11 | xargs rm -rf
+            cd ${{ variables.productionPath }}/storage/backups && ls -t | tail -n +11 | xargs rm -rf
+  - job: ProductionRollback
+    dependsOn: ProductionApproval
+    condition: failed()
+    steps:
+      - template: ./templates/rollback-steps.yml
+        parameters:
+          sshEndpoint: ${{ variables.sshServiceConnection }}
+          targetFolder: ${{ variables.productionPath }}
+

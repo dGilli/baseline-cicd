@@ -1,0 +1,58 @@
+# Azure Audit Jobs Pipeline Template
+#
+# This template runs npm audit and composer audit.
+#
+# Author: Dennis Gilli <me@dennisgilli.com>
+# Copyright (c) 2025 Dennis Gilli
+# License: MIT-0
+# Version: 0.1.0
+
+parameters:
+  - name: armServiceConnection
+    type: string
+  - name: cacheDependencies
+    type: bool
+    default: true
+  - name: publishBuildArtifacts
+    type: bool
+    default: false
+
+jobs:
+  - job: NpmBuild
+    displayName: 'NPM Build Dist'
+    steps:
+      - task: Cache@2
+        condition: eq(variables.cacheDependencies, true)
+        inputs:
+          path: buildchain/node_modules
+          key: buildchain | $(Agent.OS) | node-modules
+          restoreKeys: 'npm | $(Agent.OS) |'
+      - template: ./templates/run-service-steps.yml
+        parameters:
+          armServiceConnection: ${{ parameters.armServiceConnection }}
+          serviceName: vite
+          containerCommand: /bin/sh -c "chown -R root /var/www/project/ && npm install && npm run build"
+      - publish: $(Build.SourcesDirectory)/cms/web/dist
+        condition: eq(variables.publishBuildArtifacts, true)
+        artifact: dist
+      - publish: $(Build.SourcesDirectory)/src/web/dist/assets/stats.html
+        condition: eq(variables.publishBuildArtifacts, true)
+        artifact: dist-stats
+  - job: ComposerInstall
+    displayName: 'Install Composer Vendors'
+    steps:
+      - task: Cache@2
+        condition: eq(variables.cacheDependencies, true)
+        inputs:
+          path: 'cms/vendor'
+          key: 'vendor | $(Agent.OS) | composer'
+          restoreKeys: 'vendor | $(Agent.OS) |'
+      - template: ./templates/run-service-steps.yml
+        parameters:
+          armServiceConnection: ${{ parameters.armServiceConnection }}
+          serviceName: php
+          containerCommand: composer -q install --no-dev --no-progress --no-scripts --no-interaction --prefer-dist --optimize-autoloader --ignore-platform-reqs
+      - publish: $(Build.SourcesDirectory)/cms/vendor
+        condition: eq(variables.publishBuildArtifacts, true)
+        artifact: vendor
+
